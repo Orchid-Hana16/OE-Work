@@ -164,6 +164,10 @@ html.colo .pc{opacity:.88}html.nogl .pc{display:none}
 .half.bot::before{content:"";float:left;width:calc(var(--sw) - var(--ov) - 12px);height:max(0px,calc(var(--sw)*1.03 - 110px))}
 .chip.crt{background:#f6dccd;color:#9a3d27}.chip.crm{background:#d3dcec;color:#2b3b66}
 @media (max-width:560px){#card{--sw:calc(90vw*.5)}}
+/* texto integral nas páginas do livro */
+.pg.long{justify-content:flex-start;overflow:hidden;padding:8% 9% 8%}
+.pg.long p{font:500 clamp(14px,1.6vw,19px)/1.38 var(--hand);margin:0 0 .55em;text-align:left;hyphens:auto}
+@media (max-width:700px){.bwrap{height:min(calc(100vh - 150px),130vw)}.pg.long p{font-size:14px}}
 /* livro aberto */
 #bk{position:fixed;inset:0;z-index:75;display:grid;place-items:center;visibility:hidden;pointer-events:none;transition:visibility 0s .9s}
 #bk.on{visibility:visible;pointer-events:auto;transition-delay:0s}
@@ -257,6 +261,7 @@ html.colo .pc{opacity:.88}html.nogl .pc{display:none}
 <!-- 1) os textos ficam neste arquivo separado -->
 <script src="conteudo.js"></script>
 <script src="secoes.js"></script>
+<script src="textos.js"></script>
 <!-- paleta fria nos ambientes / quente nos detalhes (sobrepõe as cores de conteudo.js sem alterá-lo) -->
 <script>
 (function(){var W=['#8fa8c3','#97afc8','#869fbd','#9db5cc','#8ba7c0','#93abc5','#89a3be'],F=['#e1e8ed','#e5e5e0','#dce5eb','#e5e8eb','#d9e3e8','#e0e7eb','#e4e9ed'],I=['#49647d','#4d6b82','#465f78','#536b80','#46677a','#4e687f','#49647d'],bs=window.CONTENT.bays;
@@ -334,12 +339,28 @@ $('readbtn').onclick=function(){openCard(UI.sec,0)};
 
 /* livros abertos (seções 2 e 5) */
 var bk=$('bk'),b3=$('book3'),BKS=C.books||{},bcur=0,bL=0,bleaves=[],bbusy=null,swiped=false;
-function pageHTML(p,n){return p?'<div class="pg">'+(p.h?'<h4>'+p.h+'</h4>':'')+'<p>'+em(p.t||'')+'</p><span class="pn">'+n+'</span></div>':''}
+function esc(t){return t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
+/* texto integral: parágrafos separados por linha em branco; falas (– ou —) abrem parágrafo novo; quebra simples = espaço */
+function parseText(txt){var out=[];txt.replace(/\r/g,'').split(/\n[ \t]*\n/).forEach(function(bl){var cur='',pv='';bl.split('\n').forEach(function(ln){ln=ln.trim();if(!ln)return;var dash=/^[–—]/.test(ln),endP=/[.!?…”"]$/.test(pv);if(cur&&(dash||(endP&&(/^[–—]/.test(cur)||pv.length<62)))){out.push(cur);cur=ln}else cur=cur?cur+' '+ln:ln;pv=ln});if(cur)out.push(cur)});return out}
+/* divide em páginas medindo o texto real na página do livro (mesma largura, altura e fonte) */
+function paginate(txt){var paras=parseText(txt),pages=[],cur=[],ms=document.createElement('div');ms.className='face f';ms.style.cssText='inset:auto;left:0;top:0;width:50%;height:100%;visibility:hidden;pointer-events:none';ms.innerHTML='<div class="pg long"></div>';b3.appendChild(ms);var pg=ms.firstChild;
+ var lim=pg.clientHeight-parseFloat(getComputedStyle(pg).paddingBottom)-22;
+ function over(){var l=pg.lastElementChild;return !!l&&l.offsetTop+l.offsetHeight>lim}
+ function fresh(){var e=document.createElement('p');pg.appendChild(e);return e}
+ paras.forEach(function(par){var w=par.split(/\s+/),pe=fresh(),t='';
+  for(var i=0;i<w.length;i++){var n=t?t+' '+w[i]:w[i];pe.textContent=n;
+   if(over()){if(t){cur.push(t);pages.push({ps:cur});cur=[];pg.innerHTML='';pe=fresh();t=w[i];pe.textContent=t}
+    else{pg.removeChild(pe);if(cur.length){pages.push({ps:cur});cur=[];pg.innerHTML=''}pe=fresh();t=w[i];pe.textContent=t}}
+   else t=n}
+  cur.push(t)});
+ if(cur.length)pages.push({ps:cur});ms.remove();return pages}
+function pageHTML(p,n){if(p&&p.ps)return '<div class="pg long">'+p.ps.map(function(t){return '<p>'+esc(t)+'</p>'}).join('')+'<span class="pn">'+n+'</span></div>';return p?'<div class="pg">'+(p.h?'<h4>'+p.h+'</h4>':'')+'<p>'+em(p.t||'')+'</p><span class="pn">'+n+'</span></div>':''}
 function bupd(){b3.className='book3'+(bcur===0?' closed':bcur===bL?' end':'');$('bcount').textContent=bcur===0?'capa':bcur===bL?'fim':'folha '+bcur+' de '+(bL-1);$('bprev').disabled=bcur===0;$('bnext').disabled=bcur===bL}
 function bflip(n){var k=bcur+n;if(k<0||k>bL||bbusy)return;var lf=bleaves[n>0?bcur:bcur-1];lf.style.zIndex=bL+3;lf.classList.toggle('fl',n>0);bcur=k;bupd();
  bbusy=setTimeout(function(){bbusy=null;bleaves.forEach(function(l,i){l.style.zIndex=l.classList.contains('fl')?i+1:bL-i})},1000)}
-function openBook(id){var B=BKS[id];if(!B||UI.book)return;closeCard();UI.book=true;var P=B.pages;bL=Math.ceil(P.length/2)+1;bcur=0;bleaves=[];
+function openBook(id){var B=BKS[id];if(!B||UI.book)return;closeCard();UI.book=true;bcur=0;bleaves=[];
  b3.innerHTML='<div class="bb l"></div><div class="bb r"></div>';b3.style.setProperty('--cv',B.cover);
+ var full=(window.TEXTOS&&window.TEXTOS[id])||'',P=full.trim()?paginate(full):B.pages;bL=Math.ceil(P.length/2)+1;
  for(var k=0;k<bL;k++){var lf=document.createElement('div');lf.className='leaf';
   var fr=k===0?'<div class="cover"><div class="cv-art"><i></i><i></i><i></i></div><small>'+B.kicker+'</small><b>'+B.title+'</b><span>'+B.author+'</span></div>':pageHTML(P[2*k-2],2*k-1);
   var bf=k===0?'<div class="endp"></div>':pageHTML(P[2*k-1],2*k);
@@ -363,11 +384,11 @@ function closeColo(){if(!UI.colo)return;d.classList.remove('colo');UI.colo=false
 $('colo').onclick=openColo;$('colox').onclick=closeColo;
 
 /* abertura */
-function openBook(){if(d.classList.contains('opening'))return;d.classList.add('opening');setTimeout(function(){d.classList.add('swing')},420);window.__introT=performance.now()/1000+.35;
+function openCover(){if(d.classList.contains('opening'))return;d.classList.add('opening');setTimeout(function(){d.classList.add('swing')},420);window.__introT=performance.now()/1000+.35;
  setTimeout(function(){d.classList.add('open');UI.open=true;upd();$('gl').focus({preventScroll:true});if(UI.wantColo)openColo()},1900)}
-window.__fwOpen=openBook;
-$('open').onclick=openBook;$('bow').onclick=function(){if(d.classList.contains('ready'))openBook()};
-$('cocred').onclick=function(){UI.wantColo=true;openBook()};
+window.__fwOpen=openCover;
+$('open').onclick=openCover;$('bow').onclick=function(){if(d.classList.contains('ready'))openCover()};
+$('cocred').onclick=function(){UI.wantColo=true;openCover()};
 
 /* teclado, roda do mouse, arrastar */
 addEventListener('keydown',function(e){
